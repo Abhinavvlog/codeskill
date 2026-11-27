@@ -44,7 +44,7 @@ export function MacAssessmentTestPanel({
       <div className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/30 px-3 py-2">
         <button type="button" aria-label="Run Code" title={runCooldown ? `Run available in ${runCooldown}s` : "Run code"}
           disabled={busy || runCooldown > 0} onClick={onRun}
-          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50">
+          className="inline-flex h-7 items-center gap-1.5 rounded-md bg-sky-700 px-2.5 text-xs font-semibold text-white hover:bg-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:opacity-50 dark:bg-sky-400 dark:text-slate-950 dark:hover:bg-sky-300">
           {isRunning ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" /> : <Play aria-hidden="true" className="size-3.5" />}
           Run
         </button>

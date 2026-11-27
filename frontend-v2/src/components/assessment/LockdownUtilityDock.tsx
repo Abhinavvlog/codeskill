@@ -728,7 +728,7 @@ export default function LockdownUtilityDock({
           onClickCapture={handleDockClickCapture}
           className={`relative flex cursor-grab items-center active:cursor-grabbing bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-700/70 shadow-2xl rounded-full text-xs text-slate-200 transition-shadow ${
             isDragging ? "ring-2 ring-sky-500/50 shadow-sky-950/50" : ""
-          } ${isExpanded ? "px-2.5 py-1.5 gap-2" : "px-2 py-1 gap-1.5"}`}
+          } ${bottomInset !== undefined ? "gap-2 px-3.5 py-2" : isExpanded ? "px-2.5 py-1.5 gap-2" : "px-2 py-1 gap-1.5"}`}
         >
           {/* Dedicated Grip / Drag Handle */}
           <div

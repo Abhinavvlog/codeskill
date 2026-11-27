@@ -5,7 +5,7 @@ import { CircleCheck, CircleX, LoaderCircle, LockKeyhole, Minus } from "lucide-r
 import { normalizeVerdict, type ExecutionFeedbackResult } from "@/lib/submission-feedback";
 
 type CaseResult = ExecutionFeedbackResult["results"][number];
-type RunCase = { id: string; input: string; expected?: string };
+export type MacRunCase = { id: string; label: string; input: string; expected?: string };
 export type MacSubmissionState = "saved" | "save_failed" | null;
 
 const verdictLabels: Record<string, string> = {
@@ -39,7 +39,7 @@ export function MacAssessmentExecutionResult({
   result, cases, mode, busy, submissionState, stale,
 }: {
   result: ExecutionFeedbackResult | null;
-  cases?: readonly RunCase[];
+  cases?: readonly MacRunCase[];
   mode: "run" | "submission";
   busy: boolean;
   submissionState: MacSubmissionState;
@@ -74,7 +74,7 @@ export function MacAssessmentExecutionResult({
   const active = runResults[activeIndex];
   const test: CaseResult | undefined = active?.test;
   const privateCase = test && (test.isHidden || (isSubmission && test.isHidden !== false));
-  const expected = active?.expected ?? test?.expected;
+  const expected = cases ? active?.expected : test?.expected;
   const output = test?.output ?? test?.stdout;
   const canCompare = !privateCase && test && !test.passed
     && normalizeVerdict(test.status ?? verdict) === "wrong_answer" && output !== undefined && expected !== undefined;
@@ -120,7 +120,7 @@ export function MacAssessmentExecutionResult({
                   className="inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1.5 text-xs font-medium text-muted-foreground aria-pressed:border-primary/30 aria-pressed:bg-primary/10 aria-pressed:text-foreground hover:bg-muted">
                   <Icon aria-label={caseResult?.passed ? "Passed" : caseResult ? "Failed" : "No result"}
                     className={`size-3.5 ${caseResult?.passed ? "text-primary" : caseResult ? "text-rose-600 dark:text-rose-400" : ""}`} />
-                  {cases?.[index]?.id.startsWith("custom-") ? "Custom" : "Case"} {index + 1}
+                  {cases?.[index]?.label ?? `Case ${index + 1}`}
                 </button>
               );
             })}
@@ -130,7 +130,7 @@ export function MacAssessmentExecutionResult({
               <LockKeyhole aria-hidden="true" className="size-3.5" /> Hidden test case. Input and output are private.
             </p>
           ) : active && (
-            <section aria-label={`Case ${activeIndex + 1} details`} className="space-y-3">
+            <section aria-label={`${cases?.[activeIndex]?.label ?? `Case ${activeIndex + 1}`} details`} className="space-y-3">
               <OutputField label="Input" value={active.input ?? test?.input} />
               {canCompare && (
                 <button type="button" aria-pressed={compare} onClick={() => setCompare((shown) => !shown)}

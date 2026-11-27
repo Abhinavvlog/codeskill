@@ -16,6 +16,7 @@ jest.mock("@/config/api", () => ({
 }));
 
 beforeEach(() => {
+  jest.clearAllMocks();
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: class {
@@ -76,8 +77,8 @@ it("keeps every compilation diagnostic through edits and replaces them on the ne
 it("keeps each custom input with its output on macOS LockDown without saving a submission", async () => {
   jest.mocked(runAPI.run).mockResolvedValueOnce({
     data: { status: "accepted", passedCount: 2, totalCount: 2, results: [
-      { id: "custom-2", passed: true, output: "second response" },
-      { id: "custom-1", passed: true, output: "first response" },
+      { id: "custom-2", passed: true, output: "second response", expected: "" },
+      { id: "custom-1", passed: true, output: "first response", expected: "" },
     ] },
   });
   const onSave = jest.fn();
@@ -108,11 +109,11 @@ it("keeps each custom input with its output on macOS LockDown without saving a s
   }));
   expect(screen.getByRole("heading", { name: "Accepted" })).toBeInTheDocument();
   const results = within(screen.getByRole("region", { name: "Run result" }));
-  const first = results.getByRole("region", { name: "Case 1 details" });
+  const first = results.getByRole("region", { name: "Custom case 1 details" });
   expect(first).toHaveTextContent("first input");
   expect(first).toHaveTextContent("first response");
-  fireEvent.click(results.getByRole("button", { name: /Custom 2/ }));
-  const second = results.getByRole("region", { name: "Case 2 details" });
+  fireEvent.click(results.getByRole("button", { name: /Custom case 2/ }));
+  const second = results.getByRole("region", { name: "Custom case 2 details" });
   expect(second).toHaveTextContent("second input");
   expect(second).toHaveTextContent("second response");
   expect(results.queryByText("Expected output")).not.toBeInTheDocument();
@@ -186,6 +187,47 @@ const macQuestion = {
   testCases: [{ id: "sample-1", input: "42", expected: "expected text" }],
 };
 
+it("runs defaults and custom cases together even when a custom case is selected", async () => {
+  jest.mocked(runAPI.run).mockResolvedValueOnce({ data: {
+    status: "wrong_answer", passedCount: 2, totalCount: 3,
+    results: [
+      { id: "custom-1", passed: true, status: "accepted", output: "custom output", expected: "" },
+      { id: "sample-2", passed: true, status: "accepted", output: "second default" },
+      { id: "sample-1", passed: false, status: "wrong_answer", output: "actual text" },
+    ],
+  } });
+  render(<DSAAssessmentEditor macLockdown assessmentId="exam-1" onSave={jest.fn()} question={{
+    ...macQuestion,
+    testCases: [
+      ...macQuestion.testCases,
+      { input: "10", expected: "second default" },
+      { input: "private input", expected: "private output", isHidden: true },
+    ],
+  }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add case" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Custom case 1 input" }), { target: { value: "custom input" } });
+  fireEvent.click(screen.getByRole("button", { name: "Run Code" }));
+
+  expect(await screen.findByRole("heading", { name: "Wrong Answer" })).toBeInTheDocument();
+  expect(runAPI.run).toHaveBeenCalledTimes(1);
+  expect(runAPI.run).toHaveBeenCalledWith(expect.objectContaining({
+    testCases: [
+      { id: "sample-1", input: "42", expected: "expected text" },
+      { id: "sample-2", input: "10", expected: "second default" },
+      { id: "custom-1", input: "custom input", expected: "" },
+    ],
+    config: { customInputCaseIds: ["custom-1"], timeLimit: 12000, memoryLimit: 256 },
+  }));
+  const tabs = within(screen.getByRole("group", { name: "Test case results" })).getAllByRole("button");
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Default case 1", "Default case 2", "Custom case 1"]);
+  expect(screen.getByRole("region", { name: "Default case 1 details" })).toHaveTextContent("expected text");
+  fireEvent.click(tabs[2]);
+  const customResult = within(screen.getByRole("region", { name: "Custom case 1 details" }));
+  expect(customResult.getByText("custom input")).toBeInTheDocument();
+  expect(customResult.getByText("custom output")).toBeInTheDocument();
+  expect(customResult.queryByText("Expected output")).not.toBeInTheDocument();
+});
+
 it("shows wrong-answer output and comparison for the failed sample", async () => {
   jest.mocked(runAPI.run).mockResolvedValueOnce({ data: {
     status: "wrong_answer", passedCount: 0, totalCount: 1, runtime: 0,
@@ -194,7 +236,7 @@ it("shows wrong-answer output and comparison for the failed sample", async () =>
   render(<DSAAssessmentEditor macLockdown assessmentId="exam-1" question={macQuestion} onSave={jest.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Run Code" }));
   expect(await screen.findByRole("heading", { name: "Wrong Answer" })).toBeInTheDocument();
-  const result = within(screen.getByRole("region", { name: "Case 1 details" }));
+  const result = within(screen.getByRole("region", { name: "Default case 1 details" }));
   expect(result.getByText("42")).toBeInTheDocument();
   expect(result.getByText("actual text")).toBeInTheDocument();
   expect(result.getByText("expected text")).toBeInTheDocument();

@@ -7,7 +7,7 @@ import dynamic from "next/dynamic";
 import { ResizableAssessmentPanels } from "./ResizableAssessmentPanels";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { MacAssessmentTestPanel } from "./MacAssessmentTestPanel";
-import { MacAssessmentExecutionResult, type MacSubmissionState } from "./MacAssessmentExecutionResult";
+import { MacAssessmentExecutionResult, type MacRunCase, type MacSubmissionState } from "./MacAssessmentExecutionResult";
 import { useTheme } from "@/context/ThemeContext";
 const Editor = dynamic(() => import("@monaco-editor/react"), { ssr: false });
 import {
@@ -173,7 +173,7 @@ export interface CodingExecutionControls {
 }
 
 // The execution service accepts up to 100 cases per request.
-const MAX_CUSTOM_TEST_CASES = 100;
+const MAX_RUN_TEST_CASES = 100;
 
 interface DSAAssessmentEditorProps {
   assessmentId: string;
@@ -428,7 +428,7 @@ export default function DSAAssessmentEditor({
   }, []);
 
   const [runResult, setRunResult] = useState<any>(null);
-  const [resultSource, setResultSource] = useState<{ code: string; language: string; customInputs?: readonly string[] } | null>(null);
+  const [resultSource, setResultSource] = useState<{ code: string; language: string; cases?: MacRunCase[] } | null>(null);
   const [resultMode, setResultMode] = useState<'run' | 'submission'>('run');
   const [macSubmissionState, setMacSubmissionState] = useState<MacSubmissionState>(null);
   const [copied, setCopied] = useState(false);
@@ -556,16 +556,32 @@ export default function DSAAssessmentEditor({
   const editorCode = shouldHideEntryPoint ? (hideEntryPoint(code, language)?.visibleCode ?? code) : code;
   const lineCount = Math.max(1, editorCode.split("\n").length);
 
-  // Run Test (Single or Sample cases)
+  // macOS runs all visible cases. Other clients retain their active-tab behavior.
   const handleRunTest = async () => {
     if (isRunning || isSubmitting || runCooldown > 0) return;
     if (macLockdown) setMacSubmissionState(null);
 
     // Deduplication check: if code, language and custom input are identical to last run, display previous output
-    const customTabSelected = macLockdown ? runScopeRef.current === "custom" : bottomTab === "custom_input";
-    const inputsToRun = customTabSelected || sampleCases.length === 0 ? customInputs : null;
+    const customTabSelected = bottomTab === "custom_input";
+    const inputsToRun = macLockdown
+      ? customInputs
+      : customTabSelected || sampleCases.length === 0 ? customInputs : null;
     const inputCacheKey = macLockdown ? inputsToRun : inputsToRun?.[0] ?? null;
-    setResultSource({ code, language, customInputs: macLockdown ? inputsToRun ?? undefined : undefined });
+    const defaultCases = sampleCases.map((sample, index) => ({
+      id: macLockdown ? `sample-${index + 1}` : sample.id || String(index + 1),
+      input: sample.input || "",
+      expected: macLockdown ? sample.expected ?? sample.output ?? "" : sample.expected || sample.output || "",
+    }));
+    const customCases = (inputsToRun ?? []).map((input, index) => ({
+      id: macLockdown ? `custom-${index + 1}` : "run",
+      input,
+      expected: "",
+    }));
+    const macCases = macLockdown ? [
+      ...defaultCases.map((sample, index) => ({ ...sample, label: `Default case ${index + 1}` })),
+      ...customCases.map(({ id, input }, index) => ({ id, input, label: `Custom case ${index + 1}` })),
+    ] : undefined;
+    setResultSource({ code, language, cases: macCases });
     if (
       lastRunRef.current &&
       lastRunRef.current.code === code &&
@@ -590,13 +606,11 @@ export default function DSAAssessmentEditor({
     setRunResult(null); // Clear previous result immediately
 
     try {
-      const testCases = inputsToRun
-        ? inputsToRun.map((input, index) => ({ id: macLockdown ? `custom-${index + 1}` : "run", input, expected: "" }))
-        : sampleCases.map((tc, index) => ({
-            id: tc.id || String(index + 1),
-            input: tc.input || "",
-            expected: tc.expected || tc.output || "",
-          }));
+      const testCases = macLockdown ? [...defaultCases, ...customCases] : inputsToRun ? customCases : defaultCases;
+      const customConfig = macLockdown && customCases.length
+        ? { customInputCaseIds: customCases.map(({ id }) => id) }
+        : !macLockdown && inputsToRun ? { customInput: true } : {};
+      const customOnly = macLockdown ? defaultCases.length === 0 : customTabSelected;
       const { data: runResultData } = await awaitExecution(
         () => runAPI.run({
           code,
@@ -604,10 +618,10 @@ export default function DSAAssessmentEditor({
           executionId,
           testCases,
           config: {
-            ...(inputsToRun ? { customInput: true } : {}),
-            timeLimit: customTabSelected
+            ...customConfig,
+            timeLimit: customOnly
               ? (question.timeLimit || 2000) * 2
-              : question.timeLimit || (inputsToRun ? 8000 : 12000),
+              : question.timeLimit || (!macLockdown && inputsToRun ? 8000 : 12000),
             memoryLimit: question.memoryLimit || 256,
           },
         }),
@@ -898,14 +912,7 @@ export default function DSAAssessmentEditor({
       busy={isRunning || isSubmitting}
       submissionState={macSubmissionState}
       stale={staleResults}
-      cases={resultMode === "run" && resultSource
-        ? resultSource.customInputs?.map((input, index) => ({ id: `custom-${index + 1}`, input }))
-          ?? sampleCases.map((sample, index) => ({
-            id: sample.id || String(index + 1),
-            input: sample.input || "",
-            expected: sample.expected ?? sample.output ?? "",
-          }))
-        : undefined}
+      cases={resultMode === "run" ? resultSource?.cases : undefined}
     />
   ) : (
     <div className="space-y-3 font-mono text-xs">
@@ -1074,9 +1081,9 @@ export default function DSAAssessmentEditor({
               selectedCustom={selectedCustom}
               showingCustom={runScopeRef.current === "custom"}
               onSelectCase={selectMacCase}
-              canAddCase={customInputs.length < MAX_CUSTOM_TEST_CASES}
+              canAddCase={sampleCases.length + customInputs.length < MAX_RUN_TEST_CASES}
               onAddCase={(input = "") => {
-                if (customInputs.length >= MAX_CUSTOM_TEST_CASES) return;
+                if (sampleCases.length + customInputs.length >= MAX_RUN_TEST_CASES) return;
                 setCustomInputs((inputs) => [...inputs, input]);
                 selectMacCase("custom", customInputs.length);
               }}
